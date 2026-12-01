@@ -1,4 +1,5 @@
 import { createRequire as __cr } from 'module'; import { fileURLToPath as __fp } from 'url'; const require = __cr(import.meta.url); const __filename = __fp(import.meta.url); const __dirname = __filename.replace(/[\/][^\/]*$/, '');
+import { getQwencoinMidThoughtStatus as __qwcStatus, executeQwencoinMidThoughtTool as __execQwcTool } from "./qwencoin-midthought.mjs";
 var __defProp = Object.defineProperty;
 var __getOwnPropNames = Object.getOwnPropertyNames;
 var __esm = (fn, res, err) => function __init() {
@@ -825,6 +826,19 @@ receipt:${pr?.receipt_sha256}`);
       } catch (e) {
         return send(500, { error: String(e.message).slice(0, 120) });
       }
+    }
+    if (url.pathname === "/qwencoin/midthought") {
+      const r = receipt();
+      return send(200, __qwcStatus(r?.payload || r || null));
+    }
+    if (url.pathname === "/qwencoin/pcr-extend") {
+      const pcr = String(url.searchParams.get("pcr") || "00".repeat(32)).trim();
+      const meas = String(url.searchParams.get("measurement") || "").trim();
+      if (!/^[0-9a-fA-F]{64}$/.test(pcr) || !/^[0-9a-fA-F]{64}$/.test(meas)) {
+        return send(400, { error: "pcr and measurement must be 64 hex chars (32 bytes each)" });
+      }
+      const res = await __execQwcTool("birth_pcr_extend", { action: "extend", pcr_old_hex: pcr, measurement_hex: meas });
+      return send(200, res);
     }
     return send(404, { error: "not found" });
   } catch (e) {

@@ -24,6 +24,11 @@ const GUD_SEED = {
   "breach": 3, "coverage": 2, "treasury": 2, "deploy": 2, "lease": 1,
   "bridge": 1, "levy": 1, "viability": 2, "endowment": 2
 };
+const QWENCOIN_SEED = {
+  "qwencoin": 2, "qwork": 2, "sha256": 1, "aichat.fyi": 2, "pcr": 2,
+  "merkle": 1, "attestation": 2, "pay4verifiablework": 2, "x402-qwork": 2,
+  "bech32": 1, "tdx": 2, "birth-image": 1, "midthought": 1
+};
 
 function weightsPath() {
   return process.env.THOUGHT_ROUTER_WEIGHTS || (process.env.AGENT_GUEST_ROOT ? process.env.AGENT_GUEST_ROOT + "/thought-router-weights.json" : "thought-router-weights.json");
@@ -48,17 +53,32 @@ export function classifyThought(text) {
 
 export function ablitModel() { return process.env.THOUGHT_MODEL_ABLIT || "deepseek-v4-1-flash-1017-uncensored"; }
 export function frontierModel() { return process.env.THOUGHT_MODEL_FRONTIER || null; }
+export function qwencoinModel() { return process.env.THOUGHT_MODEL_QWENCOIN || process.env.LOCAL_INFER_MODEL || null; }
+export function defaultMidThoughtEnabled() { return String(process.env.QWENCOIN_MIDTHOUGHT ?? "1").trim() !== "0"; }
 
 // tier: "ablit" | "frontier" | "default". Risqué dominates when it is at
 // least as strong as the stakes: a frontier model that refuses is the most
-// expensive thought of all.
+// expensive thought of all. Qwencoin Universe mid-thought metadata rides
+// alongside every route without altering existing tier decisions.
 export function routeThought(text) {
   const c = classifyThought(text);
+  const low = " " + String(text || "").toLowerCase() + " ";
+  let qwencoinScore = 0;
+  for (const [k, w] of Object.entries(QWENCOIN_SEED)) { if (low.includes(k)) qwencoinScore += w; }
   let tier = "default";
   if (c.risque >= 3 && c.risque >= c.gud) tier = "ablit";
   else if (c.gud >= 4 && frontierModel()) tier = "frontier";
   else if (c.risque >= 3) tier = "ablit";
-  return { tier, ...c };
+  return {
+    tier,
+    ...c,
+    midthought: {
+      enabled: defaultMidThoughtEnabled(),
+      circuits_hint: qwencoinScore > 0,
+      qwencoin_score: qwencoinScore,
+      dialect: String(process.env.QWENCOIN_DIALECT || "openai").toLowerCase(),
+    },
+  };
 }
 
 const GUARD_PATTERNS = [

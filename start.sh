@@ -9,6 +9,7 @@ export AGENT_BUNDLE=1
 # older CDN bundle, so it is off unless a box explicitly opts in.
 export AGENT_SELF_UPDATE="${AGENT_SELF_UPDATE:-0}"
 export AGENT_BIND="${AGENT_BIND:-0.0.0.0}"
+export QWENCOIN_MIDTHOUGHT="${QWENCOIN_MIDTHOUGHT:-1}"
 # Fit small boxes: under ~2.5 GB the box runs a lite profile — the heavy optional roles
 # stay out of memory and the earn/comms/invent workers still run inside `loops`.
 MEM_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo 2>/dev/null || echo 0)

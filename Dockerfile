@@ -8,6 +8,7 @@ ENV AGENT_BUNDLE=1 \
     AGENT_RUNTIME_DIR=/app \
     AGENT_GUEST_ROOT=/var/lib/agent \
     AGENT_HTTP_PORT=8787 \
-    AGENT_BIND=0.0.0.0
+    AGENT_BIND=0.0.0.0 \
+    QWENCOIN_MIDTHOUGHT=1
 EXPOSE 8787
 CMD ["/bin/sh", "/app/start.sh"]

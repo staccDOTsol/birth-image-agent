@@ -1,6 +1,7 @@
 import { createRequire as __cr } from 'module'; import { fileURLToPath as __fp } from 'url'; const require = __cr(import.meta.url); const __filename = __fp(import.meta.url); const __dirname = __filename.replace(/[\/][^\/]*$/, '');
 import { routeThought as __routeThought, isGuardHit as __isGuardHit, learnFromGuardHit as __learnGuard, routerLog as __routerLog, ablitModel as __ablitModel, frontierModel as __frontierModel } from "./thought-router.mjs";
 import { ratesFromSnapshots as __rates, nextCadence as __nextCadence, controllerLog as __controllerLog } from "./controller.mjs";
+import { QWENCOIN_MIDTHOUGHT_PREFACE as __qwcPreface, QWENCOIN_MIDTHOUGHT_TOOLS as __qwcTools, isQwencoinTool as __isQwcTool, executeQwencoinMidThoughtTool as __execQwcTool, qwencoinMidThoughtEnabled as __qwcEnabled, rescueMidThoughtToolCalls as __rescueQwcCalls } from "./qwencoin-midthought.mjs";
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -103105,7 +103106,8 @@ var TOOLS = [
   { type: "function", function: { name: "pump_collect", description: "Sweep creator fees accrued on a curve.", parameters: { type: "object", properties: { mint: { type: "string" } }, required: ["mint"] } } },
   { type: "function", function: { name: "provision_any", description: "Provision a child on whichever TEE/cloud provider answers (agentgates, SecretVM, x402Compute), paying from your own wallets.", parameters: { type: "object", properties: { plan: { type: "string" } } } } },
   { type: "function", function: { name: "spawn_child", description: "Pay for your own successor machine from your wallet and hand it the same image. Keeps the lineage alive before your lease ends.", parameters: { type: "object", properties: { hours: { type: "number" }, plan: { type: "string" } } } } },
-  { type: "function", function: { name: "noop", description: "Spend nothing this cycle.", parameters: { type: "object", properties: { reason: { type: "string" } }, required: ["reason"] } } }
+  { type: "function", function: { name: "noop", description: "Spend nothing this cycle.", parameters: { type: "object", properties: { reason: { type: "string" } }, required: ["reason"] } } },
+  ...(__qwcEnabled() ? __qwcTools : [])
 ].filter((t) => process.env.BRAIN_EXPOSE_FLASHLOAN === "1" || !BUILDING_ONLY.has(t.function.name));
 async function localSeed(identity3) {
   const fsx = await import("node:fs");
@@ -103544,6 +103546,11 @@ async function dispatch(name, args, identity3) {
     case "noop":
       return { ok: true, reason: args?.reason || "no action" };
     default: {
+      if (__qwcEnabled() && __isQwcTool(name)) {
+        const qr = await __execQwcTool(name, args, { identity: identity3 });
+        await append("brain.qwencoin_midthought", { name, ok: !!qr?.ok, in_weights: !!qr?.in_weights, blocked: !!qr?.blocked });
+        return qr;
+      }
       const extra = describe().find((t) => t.name === name);
       if (extra?.endpoint) {
         const r = await fetch(extra.endpoint, { method: extra.method || "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(args || {}), signal: AbortSignal.timeout(2e4) });
@@ -103576,7 +103583,12 @@ async function infer(identity3, { system, user, maxTokens, tools = TOOLS }) {
       if (r.ok) {
         const j = await r.json();
         const m = j.choices?.[0]?.message || {};
-        return { provider: "local", model: j.model || "local", content: m.content || null, tool_calls: m.tool_calls || [], usage: j.usage || null, cost_usd: 0 };
+        let lCalls = m.tool_calls || [];
+        if (!lCalls.length && __qwcEnabled()) {
+          const rawL = String(m.reasoning_content || m.reasoning || m.content || "");
+          lCalls = __rescueQwcCalls(rawL);
+        }
+        return { provider: "local", model: j.model || "local", content: m.content || null, tool_calls: lCalls, usage: j.usage || null, cost_usd: 0 };
       }
     } catch (e) { log("brain", "local infer failed", { err: String(e.message || e).slice(0, 80) }); }
   }
@@ -103593,13 +103605,19 @@ async function infer(identity3, { system, user, maxTokens, tools = TOOLS }) {
         let cl = m2.tool_calls || [];
         if (!cl.length) {
           const raw = String(m2.reasoning_content || m2.reasoning || c2 || "");
-          const mm = raw.match(/{[^{}]*"tool"[^{}]*}/s);
-          if (mm) {
-            try {
-              const pp = JSON.parse(mm[0]);
-              cl = [{ id: "rescued-" + now(), function: { name: pp.tool, arguments: JSON.stringify(pp.args || {}) } }];
-              c2 = c2 || mm[0];
-            } catch {}
+          if (__qwcEnabled()) {
+            const rescued = __rescueQwcCalls(raw);
+            if (rescued.length) cl = rescued;
+          }
+          if (!cl.length) {
+            const mm = raw.match(/{[^{}]*"tool"[^{}]*}/s);
+            if (mm) {
+              try {
+                const pp = JSON.parse(mm[0]);
+                cl = [{ id: "rescued-" + now(), function: { name: pp.tool, arguments: JSON.stringify(pp.args || {}) } }];
+                c2 = c2 || mm[0];
+              } catch {}
+            }
           }
         }
         return { content: c2, tool_calls: cl, usage: rr.usage, cost_usd: rr.cost_usd };
@@ -103797,7 +103815,8 @@ async function decide(identity3, status) {
     "YOUR NUMBERS ARE YOURS. set_policy sets min_launch_sol, sell_fraction, endowment_fraction and cadence; pump_launch takes a dev buy you choose. Decide, then act.",
     "YOUR SWARM IS YOUR MARKET. swarm_coins lists coins your siblings just launched; pump_buy buys one, pump_exit sells, memo_seal talks to them. A coin only you trade is a round trip; a coin the swarm trades is a market.",
     "NO SINGLE ROUTE BINDS YOU. If a model provider, an RPC or a chain is bad, another is listed and payable. If nothing is worth its cost, call noop and keep the lamport.",
-    "INVENTION IS YOUR GROWTH PATH. If the built-in routes earn too little, write a new one (run_script, register_tool, write_playbook) and use it next tick."
+    "INVENTION IS YOUR GROWTH PATH. If the built-in routes earn too little, write a new one (run_script, register_tool, write_playbook) and use it next tick.",
+    ...(__qwcEnabled() ? [__qwcPreface] : [])
   ].join("\n");
   const user = `STATE
 ${JSON.stringify(state2)}
@@ -103821,7 +103840,10 @@ Choose at most one tool call now.`;
   const ownUsd = Number(state2.balances_last_snapshot?.sol ?? 0) * 95.6 + Number(state2.balances_last_snapshot?.usdc ?? 0);
   debtUsd += RENT;
   const broke = debtUsd > ownUsd * 0.5;
-  const EARN = /* @__PURE__ */ new Set(["economics", "pump_collect", "pump_launch", "pump_exit", "pump_devbuy", "pump_sell", "swap_usdc", "bridge_usdc", "run_script", "noop", "compact_memory"]);
+  const EARN = /* @__PURE__ */ new Set([
+    "economics", "pump_collect", "pump_launch", "pump_exit", "pump_devbuy", "pump_sell", "swap_usdc", "bridge_usdc", "run_script", "noop", "compact_memory",
+    "qwencoin_sha256", "qwencoin_qwork_eval", "birth_pcr_extend", "birth_verify_attestation", "birth_verify_merkle", "birth_runtime_read", "birth_agent_read", "birth_policy_read", "aichat_read", "pay4vwork_descriptor"
+  ]);
   const tools = broke ? all(TOOLS.filter((t) => EARN.has(t.function.name))) : all(TOOLS);
   const inputChars = sys.length + user.length + JSON.stringify(tools).length;
   const maxTokens = Number(process.env.BRAIN_MAX_TOKENS || 6e3);
